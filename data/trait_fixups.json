@@ -1,0 +1,117 @@
+{
+ "always": {
+  "128": [
+   "havingAnimalsCharacteristics"
+  ],
+  "14": [
+   "havingAnimalsCharacteristics"
+  ],
+  "147": [
+   "havingAnimalsCharacteristics"
+  ],
+  "148": [
+   "havingAnimalsCharacteristics"
+  ],
+  "158": [
+   "havingAnimalsCharacteristics"
+  ],
+  "202": [
+   "havingAnimalsCharacteristics"
+  ],
+  "205": [
+   "havingAnimalsCharacteristics"
+  ],
+  "231": [
+   "havingAnimalsCharacteristics"
+  ],
+  "234": [
+   "havingAnimalsCharacteristics"
+  ],
+  "238": [
+   "havingAnimalsCharacteristics"
+  ],
+  "265": [
+   "havingAnimalsCharacteristics"
+  ],
+  "270": [
+   "havingAnimalsCharacteristics"
+  ],
+  "299": [
+   "havingAnimalsCharacteristics"
+  ],
+  "300": [
+   "havingAnimalsCharacteristics"
+  ],
+  "307": [
+   "havingAnimalsCharacteristics"
+  ],
+  "310": [
+   "havingAnimalsCharacteristics"
+  ],
+  "312": [
+   "havingAnimalsCharacteristics"
+  ],
+  "314": [
+   "havingAnimalsCharacteristics"
+  ],
+  "332": [
+   "havingAnimalsCharacteristics"
+  ],
+  "334": [
+   "havingAnimalsCharacteristics"
+  ],
+  "53": [
+   "havingAnimalsCharacteristics"
+  ],
+  "58": [
+   "havingAnimalsCharacteristics"
+  ],
+  "62": [
+   "havingAnimalsCharacteristics"
+  ]
+ },
+ "sometimes": {
+  "174": [
+   "havingAnimalsCharacteristics"
+  ],
+  "209": [
+   "genderFemale"
+  ],
+  "282": [
+   "havingAnimalsCharacteristics"
+  ],
+  "285": [
+   "havingAnimalsCharacteristics"
+  ],
+  "385": [
+   "alignmentGood"
+  ],
+  "388": [
+   "havingAnimalsCharacteristics"
+  ],
+  "415": [
+   "alignmentGood"
+  ],
+  "416": [
+   "alignmentGood",
+   "alignmentLawful",
+   "genderFemale",
+   "livingHuman"
+  ],
+  "421": [
+   "havingAnimalsCharacteristics"
+  ],
+  "422": [
+   "havingAnimalsCharacteristics"
+  ],
+  "429": [
+   "havingAnimalsCharacteristics"
+  ],
+  "70": [
+   "havingAnimalsCharacteristics"
+  ],
+  "91": [
+   "havingAnimalsCharacteristics"
+  ]
+ }
+}

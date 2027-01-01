@@ -221,3 +221,10 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# 이 프로젝트 전용: 실행 중에 생기는 파일과 개인 백업
+/templates/
+/backup_*/
+/run_log.txt
+/*.exe
+.claude/

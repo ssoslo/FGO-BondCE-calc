@@ -1,0 +1,5 @@
+PySide6
+pillow
+mss
+numpy
+windows-capture; sys_platform == "win32"
