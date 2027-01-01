@@ -1,0 +1,10 @@
+# 릴리즈 exe를 만들 때 쓰는, 테스트를 마친 버전
+mss==10.2.0
+numpy==2.6.0
+pillow==13.0.0
+pyinstaller==6.22.3
+pyinstaller-hooks-contrib==2026.11
+PySide6==6.12.1
+PySide6_Addons==6.12.1
+PySide6_Essentials==6.12.1
+shiboken6==6.12.1

@@ -227,4 +227,5 @@ __marimo__/
 /backup_*/
 /run_log.txt
 /*.exe
+!/FGO-Bond-Bonus.spec
 .claude/

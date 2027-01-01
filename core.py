@@ -4,8 +4,7 @@
 페그오 인연 보너스 계산기 (MuMu 전용 프로토타입)
 
 - MuMu 창을 캡처해 파티 확인 화면의 6개 칸을 잘라 보여준다.
-- 서번트/예장은 후보를 제안하고, 사용자가 한 번 확정하면 그 초상화/예장
-  이미지를 템플릿으로 저장해 다음부터 자동 인식한다.
+- 서번트는 NarrowFigure 템플릿, 예장은 전체 일러스트와 비교해 자동 인식한다.
 - 풀돌(반짝이 표시)과 프렌드(+SUPPORT 표시)를 자동 감지하되 직접 고칠 수 있다.
 - '서번트 순위' 탭은 지금 파티 예장들로 전체 서번트가 받는 효과를
   많은 순으로 보여준다.
@@ -22,9 +21,9 @@ import threading
 import time
 
 try:
-    from PIL import Image, ImageTk
+    from PIL import Image
 except ImportError:
-    raise SystemExit("Pillow가 필요합니다. 실행.bat으로 실행하거나: pip install pillow mss")
+    raise SystemExit("Pillow가 필요합니다. run.bat으로 실행하거나: pip install pillow mss")
 
 if getattr(sys, "frozen", False):
     # exe로 묶인 경우: 데이터는 exe 안(_MEIPASS), 저장 파일은 exe 옆 폴더
@@ -45,12 +44,29 @@ CLASS_KO = {
     "shielder": "실더",
 }
 
+
+def class_ko(class_name):
+    """클래스 한글 이름. 비스트 계열(beastEresh 등)은 하나로 묶는다."""
+    if class_name.startswith("beast"):
+        return "비스트"
+    return CLASS_KO.get(class_name, class_name)
+
+
+# 도감 번호는 있지만 편성할 수 없는 적 전용 항목 (Atlas type: enemyCollectionDetail)
+NON_PLAYABLE = {83, 149, 151, 152, 168, 240, 333, 411, 412, 436}
+
 # 파티 확인 화면에서 각 칸의 위치 (게임 화면 비율 기준, 샘플 스크린샷으로 보정)
 SLOT_X0 = 0.028
-SLOT_STEP = 0.157
+SLOT_STEP = 0.1561
+SLOT_GAP = 0.0109            # 전열(1~3)과 후열(4~6) 사이는 간격이 더 넓다
 SLOT_W = 0.148
 PORTRAIT_Y = (0.13, 0.605)   # 서번트 카드
 CE_Y = (0.605, 0.740)        # 예장 그림
+
+
+def slot_x(i):
+    """i번째(0~5) 칸의 왼쪽 위치 (화면 폭 비율)."""
+    return SLOT_X0 + i * SLOT_STEP + (SLOT_GAP if i >= 3 else 0)
 
 
 def load_json(name):
@@ -58,12 +74,25 @@ def load_json(name):
         return json.load(f)
 
 
-_updated = os.path.join(TEMPLATES, "servants_updated.json")
-if os.path.exists(_updated):
-    with open(_updated, encoding="utf-8") as f:
+def atomic_write(path, data):
+    """쓰다가 꺼져도 깨진 파일이 남지 않게 임시 파일에 쓴 뒤 바꿔치기한다."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
+    try:
+        with open(tmp, "wb") as f:
+            f.write(data)
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+
+
+try:
+    with open(os.path.join(TEMPLATES, "servants_updated.json"), encoding="utf-8") as f:
         SERVANTS = json.load(f)
-else:
+except (OSError, ValueError):  # 아직 없거나 깨졌으면 내장 데이터를 쓴다
     SERVANTS = load_json("servants.json")
+SERVANTS = [s for s in SERVANTS if s["collectionNo"] not in NON_PLAYABLE]
 BOND_CES = load_json("bond_ces.json")
 CE_BY_NAME = {c["name"]: c for c in BOND_CES}
 try:
@@ -227,8 +256,8 @@ def fmt_pct(v):
 def slot_boxes(w, h):
     boxes = []
     for i in range(6):
-        x0 = int(w * (SLOT_X0 + i * SLOT_STEP))
-        x1 = int(w * (SLOT_X0 + i * SLOT_STEP + SLOT_W))
+        x0 = int(w * slot_x(i))
+        x1 = int(w * (slot_x(i) + SLOT_W))
         boxes.append((x0, x1))
     return boxes
 
@@ -283,8 +312,8 @@ def crop_slots(game_img):
 
     slots = []
     for i in range(6):
-        x0 = map_x(SLOT_X0 + i * SLOT_STEP)
-        x1 = map_x(SLOT_X0 + i * SLOT_STEP + SLOT_W)
+        x0 = map_x(slot_x(i))
+        x1 = map_x(slot_x(i) + SLOT_W)
         portrait = game_img.crop((x0, map_y(PORTRAIT_Y[0]), x1, map_y(PORTRAIT_Y[1])))
         ce = game_img.crop((x0, map_y(CE_Y[0]), x1, map_y(CE_Y[1])))
         slots.append((portrait, ce))
@@ -294,8 +323,8 @@ def crop_slots(game_img):
 def slot_image(game_img, i):
     """칸 전체(초상화+예장+레벨 바) 이미지. 관위 감지용."""
     w, h = game_img.size
-    x0 = int(w * (SLOT_X0 + i * SLOT_STEP))
-    x1 = int(w * (SLOT_X0 + i * SLOT_STEP + SLOT_W))
+    x0 = int(w * slot_x(i))
+    x1 = int(w * (slot_x(i) + SLOT_W))
     return game_img.crop((x0, int(h * PORTRAIT_Y[0]), x1, int(h * 0.93)))
 
 
@@ -309,12 +338,17 @@ def detect_grand(slot_img):
     return bool(edge.mean() > 0.20)
 
 
+def pixels(img):
+    """[[r, g, b], ...] (Pillow 14에서 없어지는 getdata 대신 쓴다)."""
+    return np.asarray(img).reshape(-1, 3).tolist()
+
+
 def detect_friend(portrait):
     """+SUPPORT 빨간 글씨 영역의 빨간 픽셀 비율로 프렌드 여부 감지."""
     w, h = portrait.size
     # +SUPPORT 배지는 흰 바탕에 빨간 글씨라 둘 다 있어야 한다 (빨간 머리 오탐 방지)
     region = portrait.crop((int(w * 0.38), int(h * 0.20), w, int(h * 0.29))).resize((100, 20))
-    px = list(region.getdata())
+    px = pixels(region)
     white = sum(1 for r, g, b in px if r > 225 and g > 225 and b > 225) / len(px)
     red = sum(1 for r, g, b in px if r > 170 and g < 110 and b < 110) / len(px)
     return white > 0.10 and red > 0.005
@@ -324,7 +358,7 @@ def detect_mlb(ce_img):
     """예장 오른쪽 아래 풀돌 반짝이(밝은 노랑/흰색) 감지."""
     w, h = ce_img.size
     region = ce_img.crop((int(w * 0.70), int(h * 0.45), w, h)).resize((48, 36))
-    px = list(region.getdata())
+    px = pixels(region)
     bright = sum(1 for r, g, b in px if r > 215 and g > 180 and b > 80)
     gold = sum(1 for r, g, b in px if r > 200 and 150 < g < 225 and b < 130)
     return bright / max(len(px), 1) > 0.018 or gold / max(len(px), 1) > 0.012
@@ -333,7 +367,7 @@ def detect_mlb(ce_img):
 def detect_empty_ce(ce_img):
     """예장이 비어 있으면 어둡고 채도가 낮다."""
     small = ce_img.resize((40, 24))
-    px = list(small.getdata())
+    px = pixels(small)
     avg = sum(sum(p) / 3 for p in px) / len(px)
     sat = sum(max(p) - min(p) for p in px) / len(px)
     return avg < 115 and sat < 35
@@ -343,63 +377,45 @@ def image_hash(img):
     return hashlib.md5(img.resize((32, 32)).tobytes()).hexdigest()
 
 
-def image_similarity(a, b):
-    """작게 줄인 두 이미지의 평균 색 차이 (낮을수록 비슷)."""
-    a = a.resize((40, 40))
-    b = b.resize((40, 40))
-    pa, pb = list(a.getdata()), list(b.getdata())
-    return sum(abs(x - y) for p, q in zip(pa, pb) for x, y in zip(p, q)) / (len(pa) * 3)
+# 같은 그림인지 비교할 영역 (비율). 깜빡이는 배지/아이콘이 적은 가운데만 본다.
+PORTRAIT_REGION = (0.081, 0.368, 1.0, 0.821)
+CE_REGION = (0.12, 0.12, 0.88, 0.82)
 
 
-class TemplateStore:
-    """사용자가 확정한 초상화/예장 이미지를 저장해 다음부터 자동 인식한다."""
+def region_sig(img, region):
+    w, h = img.size
+    box = (int(w * region[0]), int(h * region[1]), int(w * region[2]), int(h * region[3]))
+    return np.asarray(img.crop(box).resize((32, 32)), dtype=np.float32)
 
-    def __init__(self):
-        self.servant_dir = os.path.join(TEMPLATES, "servant")
-        self.ce_dir = os.path.join(TEMPLATES, "ce")
-        os.makedirs(self.servant_dir, exist_ok=True)
-        os.makedirs(self.ce_dir, exist_ok=True)
 
-    def save(self, kind, collection_no, img):
-        folder = self.servant_dir if kind == "servant" else self.ce_dir
-        if kind == "servant":
-            # 카드 전체가 아니라 인식에 쓰는 얼굴 영역만 저장한다
-            r = img.width / 245
-            box = tuple(int(v * r) for v in (45, 185, 205, 345))
-            img.crop(box).resize((32, 32)).save(
-                os.path.join(folder, f"{collection_no}.png"))
-        else:
-            img.resize((120, 120)).save(os.path.join(folder, f"{collection_no}.png"))
+def same_picture(a, b):
+    """캡처 노이즈나 작은 애니메이션은 무시하고 같은 그림인지 판단한다."""
+    if np.abs(a - b).mean() < 6:
+        return True
+    a, b = (a - a.mean()).ravel(), (b - b.mean()).ravel()
+    return float(a @ b) / (np.linalg.norm(a) * np.linalg.norm(b) + 1e-6) >= 0.9
 
-    def match(self, kind, img, threshold=0.75):
-        folder = self.servant_dir if kind == "servant" else self.ce_dir
-        best, best_score = None, None
-        for name in os.listdir(folder):
-            if not name.endswith(".png"):
-                continue
-            try:
-                tpl = Image.open(os.path.join(folder, name)).convert("RGB")
-            except Exception:
-                continue
-            if kind == "servant" and np is not None:
-                # 얼굴 영역 정규화 상관계수 (레벨/배지 변화에 강함)
-                r = img.width / 245
-                box = tuple(int(v * r) for v in (45, 185, 205, 345))
-                a = np.asarray(img.crop(box).resize((32, 32)), dtype=np.float32).ravel()
-                b = np.asarray(tpl.resize((32, 32)), dtype=np.float32).ravel()
-                a, b = a - a.mean(), b - b.mean()
-                score = float(a @ b / (np.linalg.norm(a) * np.linalg.norm(b) + 1e-6))
-                if best_score is None or score > best_score:
-                    best, best_score = int(name[:-4]), score
-            else:
-                score = image_similarity(img, tpl)
-                if best_score is None or score < best_score:
-                    best, best_score = int(name[:-4]), score
-        if best is None:
-            return None
-        if kind == "servant":
-            return best if best_score >= threshold else None
-        return best if best_score <= 26 else None
+
+def count_card_edges(game_img):
+    """카드 6장의 좌우 테두리(최대 12개) 중 제 위치에 보이는 개수."""
+    w, h = 960, 540
+    mask = _frame_mask(game_img.resize((w, h)))[int(h * 0.28):int(h * 0.58)]
+    cols = mask.mean(axis=0)
+    count = 0
+    for i in range(6):
+        left, right = slot_x(i) + 0.005, slot_x(i) + SLOT_W + 0.003
+        # 파란 하늘처럼 화면 전체가 테두리 색인 경우를 빼려고 카드 안쪽과 비교한다
+        inner = np.median(cols[int(w * (left + 0.02)):int(w * (right - 0.02))])
+        for edge in (left, right):
+            x = int(w * edge)
+            count += bool(cols[max(0, x - 9):x + 10].max() - inner >= 0.3)
+    return count
+
+
+def is_party_screen(game_img, matches):
+    """카드 테두리 위치와 서번트 인식 결과 [(번호, 점수, 확신)]로 파티 화면인지 본다."""
+    return count_card_edges(game_img) >= 6 and any(
+        confident and score >= 0.62 for _no, score, confident in matches)
 
 
 # ------------------------------------------------- 미리 받아둔 얼굴 이미지 인식
@@ -412,6 +428,7 @@ except ImportError:
     np = None
 
 FACE_DIR = os.path.join(TEMPLATES, "atlas_faces")
+NARROW_EXTRA = os.path.join(TEMPLATES, "narrow_extra.npz")
 
 
 def _party_face_sig(portrait, dx=0, dy=0, scale=1.0):
@@ -429,6 +446,17 @@ def _party_face_sigs(portrait):
             for scale in (0.9, 1.0, 1.1)
             for dx in (-12, 0, 12)
             for dy in (-16, 0, 16)]
+
+
+def narrow_template(img):
+    """NarrowFigure 그림을 narrow_tpl32.npz와 같은 규격의 템플릿으로 만든다."""
+    img = img.convert("RGB")
+    if img.size != (148, 375):
+        img = img.resize((148, 375))
+    arr = np.asarray(img.crop((0, 56, 148, 186)).resize((32, 32)),
+                     dtype=np.float32).ravel()
+    arr = arr - arr.mean()
+    return arr / (np.linalg.norm(arr) + 1e-6)
 
 
 def _face_sig(face):
@@ -650,22 +678,50 @@ class AtlasFaces:
             self._embed_session = None
         return self._embed_session
 
+    def _load_narrow(self):
+        """(템플릿, 번호) 쌍. 내장 템플릿에 자동 갱신으로 받은 새 서번트를 더한다."""
+        if not hasattr(self, "_narrow"):
+            parts = []
+            for path in (os.path.join(DATA, "narrow_tpl32.npz"), NARROW_EXTRA):
+                try:
+                    with np.load(path) as data:
+                        parts.append((data["tpl"].astype(np.float32),
+                                      [int(n) for n in data["nos"]]))
+                except Exception:
+                    continue
+            self._narrow = (np.concatenate([t for t, _ in parts]),
+                            sum((n for _, n in parts), [])) if parts else None
+        return self._narrow
+
+    def narrow_nos(self):
+        narrow = self._load_narrow() if np is not None else None
+        return set(narrow[1]) if narrow else set()
+
+    def add_narrow(self, tpls, nos):
+        """새 서번트 템플릿을 저장하고, 재시작 없이 바로 인식에 쓴다."""
+        tpls = np.stack(tpls).astype(np.float32)
+        old_tpl, old_nos = np.empty((0, tpls.shape[1]), np.float32), []
+        try:
+            with np.load(NARROW_EXTRA) as data:
+                old_tpl, old_nos = data["tpl"], [int(n) for n in data["nos"]]
+        except Exception:
+            pass
+        buf = io.BytesIO()
+        np.savez_compressed(buf, tpl=np.concatenate([old_tpl, tpls]),
+                            nos=np.array(old_nos + list(nos)))
+        current = self._load_narrow()
+        atomic_write(NARROW_EXTRA, buf.getvalue())
+        if current:
+            self._narrow = (np.concatenate([current[0], tpls]), current[1] + list(nos))
+        else:
+            del self._narrow  # 다음 인식 때 파일에서 다시 읽는다
+
     def _narrow_scores(self, portrait):
         """일러스트 영역을 일본 서버 NarrowFigure 템플릿과 NCC 비교."""
-        if np is None:
+        narrow = self._load_narrow() if np is not None else None
+        if narrow is None:
             return None
-        if not hasattr(self, "_narrow_tpl"):
-            self._narrow_tpl = None
-            path = os.path.join(DATA, "narrow_tpl32.npz")
-            if os.path.exists(path):
-                try:
-                    data = np.load(path)
-                    self._narrow_tpl = data["tpl"].astype(np.float32)
-                    self._narrow_nos = [int(n) for n in data["nos"]]
-                except Exception:
-                    self._narrow_tpl = None
-        if self._narrow_tpl is None:
-            return None
+        tpl, nos = narrow
         w, h = portrait.size
         # 캡처 방식에 따라 몇 픽셀 어긋날 수 있어 위치를 조금씩 옮겨 비교한다
         scores = None
@@ -676,13 +732,19 @@ class AtlasFaces:
                                         int(w * (1.007 + dx)),
                                         int(h * (0.821 + dy))))
                 arr = np.asarray(illust.resize((32, 32)),
-                                 dtype=np.float32).ravel()
+                                 dtype=np.float32)
+                if arr.std(axis=(0, 1)).max() < 4:
+                    # 단색에 가까우면 반올림 오차끼리 비교돼 엉뚱한 점수가 나온다
+                    cur = np.zeros(len(nos), np.float32)
+                    scores = cur if scores is None else np.maximum(scores, cur)
+                    continue
+                arr = arr.ravel()
                 arr = arr - arr.mean()
                 arr = arr / (np.linalg.norm(arr) + 1e-6)
-                cur = self._narrow_tpl @ arr
+                cur = tpl @ arr
                 scores = cur if scores is None else np.maximum(scores, cur)
         best = {}
-        for no, sc in zip(self._narrow_nos, scores):
+        for no, sc in zip(nos, scores):
             if sc > best.get(no, -1):
                 best[no] = float(sc)
         return best
@@ -762,9 +824,9 @@ class AtlasFaces:
         return self._match_servant_ncc(portrait, class_hint=class_hint)
 
     def _match_servant_ncc(self, portrait, class_hint=None):
-        """가장 닮은 서번트 collectionNo. 확신이 없으면 None."""
+        """(가장 닮은 서번트 collectionNo 또는 None, 점수, 확신 여부)."""
         if self.signatures is None:
-            return None
+            return None, 0.0, False
         # 픽셀 차이와 정규화 상관계수(NCC)를 같이 본다.
         # NCC는 밝기/대비 차이에 강해서 캡처 환경이 달라도 안정적이다.
         if not hasattr(self, "_sig_norm"):
@@ -841,7 +903,7 @@ class AtlasFaces:
             path = os.path.join(DATA, "ce_art.npz")
             if os.path.exists(path):
                 try:
-                    data = np.load(path, allow_pickle=True)
+                    data = np.load(path)
                     self.ce_art_names = [str(n) for n in data["names"]]
                     self.ce_art_images = data["images"].astype(np.float32)
                 except Exception:
@@ -965,130 +1027,125 @@ def list_visible_windows():
     return windows
 
 
-def capture_window_wgc(hwnd):
-    """Windows Graphics Capture로 창을 캡처한다. 가려져도 DWM 표면을 읽는다.
-
-    Qt 프로세스 안에서는 WinRT 초기화가 실패해서 별도 프로세스로 캡처한다.
-    """
-    if sys.platform != "win32" or not hwnd:
-        return None
-    user32 = ctypes.windll.user32
-    length = user32.GetWindowTextLengthW(hwnd)
-    buf = ctypes.create_unicode_buffer(length + 1)
-    user32.GetWindowTextW(hwnd, buf, length + 1)
-    title = buf.value
-    if not title:
-        return None
-    import subprocess
-    import tempfile
-    fd, path = tempfile.mkstemp(suffix=".png")
-    os.close(fd)
-    code = (
-        "import sys\n"
-        "from windows_capture import WindowsCapture\n"
-        "c = WindowsCapture(cursor_capture=False, draw_border=False, "
-        "window_name=sys.argv[1])\n"
-        "@c.event\n"
-        "def on_frame_arrived(frame, ctl):\n"
-        "    frame.save_as_image(sys.argv[2])\n"
-        "    ctl.stop()\n"
-        "@c.event\n"
-        "def on_closed():\n"
-        "    pass\n"
-        "c.start()\n"
-    )
-    try:
-        r = subprocess.run([sys.executable, "-c", code, title, path],
-                           timeout=10, capture_output=True,
-                           creationflags=0x08000000)  # CREATE_NO_WINDOW
-        if r.returncode != 0 or os.path.getsize(path) == 0:
-            try:
-                with open(os.path.join(BASE, "wgc_debug.log"), "a",
-                          encoding="utf-8") as f:
-                    f.write(f"title={title} rc={r.returncode} "
-                            f"err={r.stderr.decode(errors='ignore')[-300:]}\n")
-            except Exception:
-                pass
-            return None
-        img = Image.open(path).convert("RGB")
-        img.load()
-        return img
-    except Exception:
-        return None
-    finally:
-        try:
-            os.unlink(path)
-        except Exception:
-            pass
+class _ThumbnailProperties(ctypes.Structure):
+    _fields_ = [("dwFlags", ctypes.c_uint32),
+                ("rcDestination", ctypes.c_long * 4),
+                ("rcSource", ctypes.c_long * 4),
+                ("opacity", ctypes.c_ubyte),
+                ("fVisible", ctypes.c_int),
+                ("fSourceClientAreaOnly", ctypes.c_int)]
 
 
 def capture_dwm_thumbnail(hwnd):
     """DWM 썸네일(작업표시줄 미리보기와 같은 방식)로 창 내용을 캡처한다.
 
-    숨은 창에 대상 창의 썸네일을 띄우고 그 창을 PrintWindow로 읽는다.
-    가려져 있어도 DWM이 합성한 표면을 보여준다.
+    화면 밖의 창에 대상 창의 썸네일을 띄우고 그 창을 PrintWindow로 읽는다.
+    DWM이 합성한 표면이라 다른 창에 가려져 있어도 현재 화면이 나온다.
+    (MuMu는 PrintWindow가 항상 실패해서 이 방식이 필요하다)
+
+    크기는 DWM 원본 그대로다. 보이지 않는 창 테두리가 빠져 GetWindowRect보다
+    몇 픽셀 작은데, 늘려서 맞추면 그만큼 그림이 어긋난다.
     """
     if sys.platform != "win32" or not hwnd:
         return None
     user32 = ctypes.windll.user32
     dwm = ctypes.windll.dwmapi
-    rect = ctypes.wintypes.RECT()
-    user32.GetWindowRect(hwnd, ctypes.byref(rect))
-    width, height = rect.right - rect.left, rect.bottom - rect.top
-    if width <= 0 or height <= 0:
+    user32.CreateWindowExW.restype = ctypes.c_void_p
+    if user32.IsIconic(ctypes.c_void_p(hwnd)):
         return None
-    # 화면 밖(-32000)에 숨은 팝업 창 생성
+    # TOOLWINDOW|NOACTIVATE 팝업: 작업표시줄에 안 나오고 포커스도 뺏지 않는다
     host = user32.CreateWindowExW(
-        0x00000080,  # WS_EX_TOOLWINDOW
-        "STATIC", "", 0x80000000,  # WS_POPUP
-        -32000, -32000, width, height,
-        None, None, None, None)
+        0x00000080 | 0x08000000, "STATIC", "", 0x80000000,
+        -32000, -32000, 1, 1, None, None, None, None)
     if not host:
         return None
+    host = ctypes.c_void_p(host)
     thumb = ctypes.c_void_p()
     try:
-        hr = dwm.DwmRegisterThumbnail(host, hwnd, ctypes.byref(thumb))
-        if hr != 0 or not thumb:
+        if dwm.DwmRegisterThumbnail(host, ctypes.c_void_p(hwnd),
+                                    ctypes.byref(thumb)) != 0:
             return None
-
-        class DWM_THUMBNAIL_PROPERTIES(ctypes.Structure):
-            _fields_ = [("dwFlags", ctypes.c_uint32),
-                        ("rcDestination", ctypes.wintypes.RECT),
-                        ("rcSource", ctypes.wintypes.RECT),
-                        ("opacity", ctypes.c_ubyte),
-                        ("fVisible", ctypes.c_int),
-                        ("fSourceClientAreaOnly", ctypes.c_int)]
-
-        props = DWM_THUMBNAIL_PROPERTIES()
+        size = (ctypes.c_long * 2)()
+        if dwm.DwmQueryThumbnailSourceSize(thumb, size) != 0 or min(size) <= 0:
+            return None
+        width, height = size
+        # SWP_NOMOVE|NOZORDER|NOACTIVATE
+        user32.SetWindowPos(host, None, 0, 0, width, height, 0x2 | 0x4 | 0x10)
+        props = _ThumbnailProperties()
         props.dwFlags = 0x1 | 0x4 | 0x8  # RECTDESTINATION|OPACITY|VISIBLE
-        props.rcDestination = ctypes.wintypes.RECT(0, 0, width, height)
+        props.rcDestination = (ctypes.c_long * 4)(0, 0, width, height)
         props.opacity = 255
         props.fVisible = 1
-        props.fSourceClientAreaOnly = 0
         if dwm.DwmUpdateThumbnailProperties(thumb, ctypes.byref(props)) != 0:
             return None
         user32.ShowWindow(host, 8)  # SW_SHOWNA
-        time.sleep(0.05)
-        return _capture_hwnd(host)
+        # 첫 합성이 끝나기 전에는 빈 창이 찍히므로 그림이 나올 때까지 잠깐 기다린다
+        for _ in range(10):
+            time.sleep(0.03)
+            img = _capture_hwnd(host)
+            if img is not None and any(lo != hi for lo, hi in
+                                       img.resize((32, 32)).getextrema()):
+                return img
+        return None
     except Exception:
         return None
     finally:
-        try:
-            if thumb:
-                dwm.DwmUnregisterThumbnail(thumb)
-        except Exception:
-            pass
+        if thumb:
+            dwm.DwmUnregisterThumbnail(thumb)
         user32.DestroyWindow(host)
 
 
-def capture_window(hwnd):
-    """PrintWindow로 창 자체를 캡처한다. 다른 창에 가려져 있어도 찍힌다.
+def _visible_origin(hwnd):
+    """보이지 않는 테두리를 뺀 창의 왼쪽 위 화면 좌표 (DWM 썸네일의 원점)."""
+    rect = ctypes.wintypes.RECT()
+    ctypes.windll.dwmapi.DwmGetWindowAttribute(  # DWMWA_EXTENDED_FRAME_BOUNDS
+        ctypes.c_void_p(hwnd), 9, ctypes.byref(rect), ctypes.sizeof(rect))
+    return rect.left, rect.top
 
-    최소화 상태에서는 안 되고, 일부 프로그램은 검게 나올 수 있어
-    실패하면 None을 반환한다 (호출 쪽에서 화면 캡처로 대체).
+
+def find_game_rect(hwnd):
+    """게임이 그려지는 16:9 자식 창의 화면 좌표. 없으면 None."""
+    user32 = ctypes.windll.user32
+    rects = []
+
+    @ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+    def callback(child, _lparam):
+        r = ctypes.wintypes.RECT()
+        user32.GetWindowRect(ctypes.c_void_p(child), ctypes.byref(r))
+        w, h = r.right - r.left, r.bottom - r.top
+        if w >= 480 and h > 0 and abs(w / h - 16 / 9) < 0.03 and \
+                user32.IsWindowVisible(ctypes.c_void_p(child)):
+            rects.append((r.left, r.top, r.right, r.bottom))
+        return True
+
+    user32.EnumChildWindows(ctypes.c_void_p(hwnd), callback, None)
+    return max(rects, key=lambda r: (r[2] - r[0]) * (r[3] - r[1]), default=None)
+
+
+def crop_game(img, game=None):
+    """창 캡처에서 16:9 게임 화면만 자른다. game은 이미지 안 좌표로 된 게임 영역."""
+    w, h = img.size
+    if game and game[0] >= 0 and game[1] >= 0 and game[2] <= w and game[3] <= h:
+        return img.crop(game)
+    game_h = int(w * 9 / 16)
+    if game_h > h:
+        game_w = int(h * 16 / 9)
+        x0 = (w - game_w) // 2
+        return img.crop((x0, 0, x0 + game_w, h))
+    return img.crop((0, h - game_h, w, h))  # 제목 표시줄을 제외하고 아래쪽 16:9
+
+
+def capture_window(hwnd):
+    """창 자체를 캡처한다. 다른 창에 가려져 있어도 찍힌다 (최소화 제외).
+
+    DWM 썸네일이 안 되면 PrintWindow로, 그것도 안 되면 None을 반환한다
+    (호출 쪽에서 화면 캡처로 대체).
     """
     if sys.platform != "win32" or not hwnd:
         return None
+    img = capture_dwm_thumbnail(hwnd)
+    if img is not None:
+        return img
     # 에뮬레이터는 렌더링이 자식 창에서 일어나는 경우가 많아 자식도 시도한다
     img = _capture_hwnd(hwnd)
     if img is not None:
@@ -1158,7 +1215,7 @@ def _capture_hwnd(hwnd):
         img = Image.frombytes("RGB", (width, height), buf.raw, "raw", "BGRX")
         # 검게만 나오면 실패로 본다
         small = img.resize((16, 16))
-        if sum(sum(px) for px in small.getdata()) < 16 * 16 * 3 * 4:
+        if sum(sum(px) for px in pixels(small)) < 16 * 16 * 3 * 4:
             return None
         return img
     except Exception:
@@ -1199,60 +1256,6 @@ def window_rect(hwnd):
     return (buf.value, rect.left, rect.top, rect.right, rect.bottom, hwnd)
 
 
-_adb_state = {"path": None, "serial": None, "checked": False}
-
-
-def _find_adb():
-    import shutil
-    candidates = [shutil.which("adb")]
-    for root in (r"C:\Program Files\Netease", r"C:\Program Files (x86)\Netease",
-                 os.path.expandvars(r"%LOCALAPPDATA%\Programs"),
-                 r"D:\Program Files\Netease"):
-        if root and os.path.isdir(root):
-            for dirpath, _dirs, files in os.walk(root):
-                if "adb.exe" in files:
-                    candidates.append(os.path.join(dirpath, "adb.exe"))
-                    break
-    for cand in candidates:
-        if cand and os.path.exists(cand):
-            return cand
-    return None
-
-
-def capture_adb():
-    """ADB로 에뮬레이터 화면을 직접 읽는다. 가려져도/최소화해도 찍힌다."""
-    import subprocess
-    if not _adb_state["checked"]:
-        _adb_state["checked"] = True
-        _adb_state["path"] = _find_adb()
-        if _adb_state["path"]:
-            for port in (7555, 16384, 5555, 5565, 62001, 21503):
-                serial = f"127.0.0.1:{port}"
-                try:
-                    subprocess.run([_adb_state["path"], "connect", serial],
-                                   capture_output=True, timeout=5)
-                    out = subprocess.run(
-                        [_adb_state["path"], "-s", serial, "get-state"],
-                        capture_output=True, timeout=5)
-                    if b"device" in out.stdout:
-                        _adb_state["serial"] = serial
-                        break
-                except Exception:
-                    continue
-    if not _adb_state["path"] or not _adb_state["serial"]:
-        return None
-    try:
-        out = subprocess.run(
-            [_adb_state["path"], "-s", _adb_state["serial"],
-             "exec-out", "screencap", "-p"],
-            capture_output=True, timeout=10)
-        if out.returncode != 0 or len(out.stdout) < 10000:
-            return None
-        return Image.open(io.BytesIO(out.stdout)).convert("RGB")
-    except Exception:
-        return None
-
-
 def capture_game_area(selected_hwnd=None):
     """선택한 창(없으면 MuMu 창) 영역을 캡처해 16:9 게임 화면 부분만 잘라 반환."""
     if selected_hwnd:
@@ -1270,12 +1273,18 @@ def capture_game_area(selected_hwnd=None):
     if right - left < 640 or bottom - top < 360:
         return None, (f"MuMu 창이 너무 작아요 ({right - left}x{bottom - top}). "
                       "창을 키우면 인식이 정확해져요.")
-    img = capture_window(hwnd)
+    origin = None  # 이미지 왼쪽 위의 화면 좌표 (모르면 None)
+    img = capture_dwm_thumbnail(hwnd)
+    if img is not None:
+        origin = _visible_origin(hwnd)
+    else:
+        img = capture_window(hwnd)
     if img is None:
+        origin = (left, top)
         try:
             import mss
         except ImportError:
-            return None, "mss가 필요합니다. 실행.bat으로 실행해주세요."
+            return None, "mss가 필요합니다. run.bat으로 실행해주세요."
         try:
             with mss.mss() as sct:
                 shot = sct.grab({"left": left, "top": top,
@@ -1286,19 +1295,16 @@ def capture_game_area(selected_hwnd=None):
     w, h = img.size
     # 화면이 거의 단색이면 다른 창에 가려졌거나 게임이 로딩 중일 가능성이 크다
     small = img.resize((32, 32))
-    pixels = list(small.getdata())
-    avg = [sum(c[i] for c in pixels) / len(pixels) for i in range(3)]
-    spread = sum(abs(c[i] - avg[i]) for c in pixels for i in range(3)) / (len(pixels) * 3)
+    colors = pixels(small)
+    avg = [sum(c[i] for c in colors) / len(colors) for i in range(3)]
+    spread = sum(abs(c[i] - avg[i]) for c in colors for i in range(3)) / (len(colors) * 3)
     if spread < 4:
         return None, ("MuMu 화면이 거의 단색으로 보여요. 게임이 로딩 중이거나 "
                       "최소화 상태면 캡처가 안 돼요.")
-    game_h = int(w * 9 / 16)
-    if game_h > h:
-        game_w = int(h * 16 / 9)
-        x0 = (w - game_w) // 2
-        game = img.crop((x0, 0, x0 + game_w, h))
-    else:
-        game = img.crop((0, h - game_h, w, h))  # 제목 표시줄을 제외하고 아래쪽 16:9
+    game = find_game_rect(hwnd) if origin else None
+    if game:
+        game = tuple(v - origin[i % 2] for i, v in enumerate(game))
+    game = crop_game(img, game)
     return game, f"연결됨: {title} ({w}x{h})"
 
 
