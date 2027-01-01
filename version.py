@@ -1,7 +1,7 @@
 """앱 버전과 새 버전 확인. 릴리즈할 때 VERSION을 올리고 같은 번호의 태그를 만든다."""
 import re
 
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 REPO = "ssoslo/FGO-BondCE-calc"
 LATEST_API = f"https://api.github.com/repos/{REPO}/releases/latest"
 

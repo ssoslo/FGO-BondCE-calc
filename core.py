@@ -26,15 +26,18 @@ except ImportError:
     raise SystemExit("Pillow가 필요합니다. run.bat으로 실행하거나: pip install pillow mss")
 
 if getattr(sys, "frozen", False):
-    # exe로 묶인 경우: 데이터는 exe 안(_MEIPASS), 저장 파일은 exe 옆 폴더
+    # exe로 묶인 경우: 데이터는 exe 안(_MEIPASS)에 있다
     BASE = os.path.dirname(os.path.abspath(sys.executable))
     DATA = os.path.join(getattr(sys, "_MEIPASS", BASE), "data")
     SAMPLE = os.path.join(getattr(sys, "_MEIPASS", BASE), "sample_party.png")
+    # 받아둔 그림과 갱신 데이터는 exe 옆에 폴더를 만들지 않고 앱 데이터 폴더에 둔다
+    TEMPLATES = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"),
+                             "FGO-Bond-Bonus")
 else:
     BASE = os.path.dirname(os.path.abspath(__file__))
     DATA = os.path.join(BASE, "data")
     SAMPLE = os.path.join(BASE, "sample_party.png")
-TEMPLATES = os.path.join(BASE, "templates")
+    TEMPLATES = os.path.join(BASE, "templates")
 
 CLASS_KO = {
     "saber": "세이버", "archer": "아처", "lancer": "랜서", "rider": "라이더",
@@ -503,7 +506,6 @@ class AtlasFaces:
         self.ce_faces = {}         # 예장 이름 -> PIL 이미지
         self.ce_art_names = []
         self.ce_art_images = None  # 인연 예장 전체 일러스트 (흑백, 폭 128)
-        os.makedirs(FACE_DIR, exist_ok=True)
 
     def _all_urls(self):
         urls = []
@@ -543,6 +545,7 @@ class AtlasFaces:
                 progress(done[0] + done[1], len(missing))
 
         if missing:
+            os.makedirs(FACE_DIR, exist_ok=True)
             with ThreadPoolExecutor(max_workers=8) as pool:
                 list(pool.map(fetch, missing))
         return done[0], done[1]
@@ -710,11 +713,9 @@ class AtlasFaces:
         np.savez_compressed(buf, tpl=np.concatenate([old_tpl, tpls]),
                             nos=np.array(old_nos + list(nos)))
         current = self._load_narrow()
+        self._narrow = (np.concatenate([current[0], tpls]), current[1] + list(nos)) \
+            if current else (tpls, list(nos))
         atomic_write(NARROW_EXTRA, buf.getvalue())
-        if current:
-            self._narrow = (np.concatenate([current[0], tpls]), current[1] + list(nos))
-        else:
-            del self._narrow  # 다음 인식 때 파일에서 다시 읽는다
 
     def _narrow_scores(self, portrait):
         """일러스트 영역을 일본 서버 NarrowFigure 템플릿과 NCC 비교."""

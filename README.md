@@ -10,6 +10,9 @@ Python은 필요 없습니다. 코드 서명이 없어서 Windows가 "PC 보호"
 
 새 버전이 나오면 앱 왼쪽 아래에 받기 버튼이 나타납니다. 새 exe를 기존 파일에 덮어쓰면 됩니다.
 
+서번트 얼굴 그림과 갱신 데이터는 `%LOCALAPPDATA%\FGO-Bond-Bonus`에 저장됩니다. 지워도 다음 실행 때 다시 받습니다.
+v1.0.0을 쓰셨다면 exe 옆에 생긴 `templates` 폴더는 이제 쓰지 않으니 지워도 됩니다.
+
 ## 소스로 실행
 
 1. Python 3가 필요합니다. 없으면 https://www.python.org 에서 설치할 때 **Add python.exe to PATH**를 체크하세요.
@@ -77,8 +80,8 @@ Python은 필요 없습니다. 코드 서명이 없어서 Windows가 "PC 보호"
 2. 같은 번호의 태그를 올립니다.
 
 ```
-git tag v1.0.1
-git push origin v1.0.1
+git tag v1.0.2
+git push origin v1.0.2
 ```
 
 GitHub Actions가 테스트, 빌드, exe 점검을 거쳐 Releases에 등록합니다. 하나라도 실패하면 등록되지 않습니다.

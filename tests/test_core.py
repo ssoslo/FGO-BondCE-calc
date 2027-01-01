@@ -1,4 +1,5 @@
 """계산/인식 코어 테스트. 실행: .venv\\Scripts\\python -m unittest discover tests"""
+import importlib.util
 import os
 import sys
 import tempfile
@@ -37,6 +38,33 @@ class Bonuses(unittest.TestCase):
     def test_enemy_only_entries_hidden(self):
         nos = {s["collectionNo"] for s in core.SERVANTS}
         self.assertFalse(nos & core.NON_PLAYABLE)
+
+
+class SaveLocation(unittest.TestCase):
+    def load_frozen(self, appdata):
+        """exe로 실행된 것처럼 core를 따로 불러온다."""
+        spec = importlib.util.spec_from_file_location("core_frozen", core.__file__)
+        module = importlib.util.module_from_spec(spec)
+        with mock.patch.object(sys, "frozen", True, create=True), \
+                mock.patch.object(sys, "_MEIPASS", core.BASE, create=True), \
+                mock.patch.dict(os.environ, {"LOCALAPPDATA": appdata}):
+            spec.loader.exec_module(module)
+        return module
+
+    def test_exe_saves_in_appdata_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            module = self.load_frozen(tmp)
+            self.assertEqual(module.TEMPLATES, os.path.join(tmp, "FGO-Bond-Bonus"))
+            self.assertTrue(module.NARROW_EXTRA.startswith(module.TEMPLATES))
+
+    def test_unwritable_location_still_works(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            blocker = os.path.join(tmp, "file")
+            open(blocker, "w").close()  # 폴더 자리에 파일이 있어 만들 수 없는 상황
+            atlas = self.load_frozen(blocker).AtlasFaces()
+            with self.assertRaises(OSError):
+                atlas.add_narrow([np.ones(3072, np.float32)], [9001])
+            self.assertIn(9001, atlas.narrow_nos())
 
 
 class Recognition(unittest.TestCase):

@@ -1030,10 +1030,13 @@ class MainWindow(QMainWindow):
         added = self._fetch_narrow([
             s for s in basic if s.get("collectionNo") in by_no
             and s["collectionNo"] not in known])
-        core.atomic_write(os.path.join(TEMPLATES, "servants_updated.json"),
-                          json.dumps(SERVANTS, ensure_ascii=False).encode("utf-8"))
-        core.atomic_write(state_path, json.dumps(
-            {"date": today, "source": "Atlas Academy"}).encode("utf-8"))
+        try:
+            core.atomic_write(os.path.join(TEMPLATES, "servants_updated.json"),
+                              json.dumps(SERVANTS, ensure_ascii=False).encode("utf-8"))
+            core.atomic_write(state_path, json.dumps(
+                {"date": today, "source": "Atlas Academy"}).encode("utf-8"))
+        except OSError:
+            pass  # 저장할 수 없는 환경이면 다음 실행 때 다시 받는다
         if new_servants or changed:
             msg = "데이터 갱신: "
             if new_servants:
@@ -1071,7 +1074,10 @@ class MainWindow(QMainWindow):
                     except Exception:
                         continue
         if tpls:
-            self.atlas.add_narrow(tpls, nos)
+            try:
+                self.atlas.add_narrow(tpls, nos)
+            except OSError:
+                pass  # 저장은 못 해도 이번 실행에서는 인식에 쓴다
         return len(tpls)
 
 

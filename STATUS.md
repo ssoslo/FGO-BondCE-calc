@@ -100,3 +100,4 @@
 - exe 빌드와 실행 확인 (PyInstaller 6.22.3).
 - 배포: `v*` 태그를 올리면 `.github/workflows/release.yml`이 exe를 만들어 Releases에 등록. 앱은 시작할 때 새 버전을 확인해 받기 버튼 표시 (`version.py`).
 - 배치 파일 이름을 `run.bat`, `build_exe.bat`으로 변경.
+- v1.0.1: exe의 저장 위치를 exe 옆 `templates`에서 `%LOCALAPPDATA%\FGO-Bond-Bonus`로 변경 (소스 실행은 그대로 `templates/`). 저장할 수 없어도 앱은 동작.
